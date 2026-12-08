@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+!.env.production.example
+secrets/
+.git
+.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+frontend/node_modules
+frontend/dist
+machine_learning/datasets/*
+!machine_learning/datasets/.gitkeep
+machine_learning/saved_models/*
+!machine_learning/saved_models/.gitkeep

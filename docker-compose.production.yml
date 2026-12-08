@@ -1,0 +1,179 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: &bounded-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    environment:
+      POSTGRES_DB: medipredict
+      POSTGRES_USER: medipredict
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medipredict -d medipredict"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *bounded-logging
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    logging: *bounded-logging
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      APP_ENV: production
+      SECRET_KEY_FILE: /run/secrets/app_secret_key
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+      DATABASE_USER: medipredict
+      DATABASE_NAME: medipredict
+      REDIS_URL: redis://redis:6379/0
+      FRONTEND_ORIGINS: https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      ALLOWED_HOSTS: "${SITE_ADDRESS:?Set SITE_ADDRESS in .env},127.0.0.1"
+      COOKIE_SECURE: "true"
+      ACCESS_TOKEN_MINUTES: "20"
+      LOGIN_IP_ATTEMPT_LIMIT: "30"
+      LOGIN_EMAIL_ATTEMPT_LIMIT: "8"
+      LOGIN_WINDOW_SECONDS: "300"
+      MODEL_PATH: /app/machine_learning/saved_models/diabetes_pipeline.joblib
+      PYTHONDONTWRITEBYTECODE: "1"
+    secrets:
+      - app_secret_key
+      - postgres_password
+    volumes:
+      - ./machine_learning/saved_models:/app/machine_learning/saved_models:ro
+    expose:
+      - "8000"
+    command:
+      [
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--workers",
+        "2",
+        "--proxy-headers",
+        "--forwarded-allow-ips=*",
+      ]
+    networks:
+      - app
+      - data
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    logging: *bounded-logging
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,size=16m,uid=101,gid=101
+      - /var/run:rw,noexec,nosuid,size=1m,uid=101,gid=101
+      - /tmp:rw,noexec,nosuid,size=16m,uid=101,gid=101
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "8080"
+    networks:
+      - app
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *bounded-logging
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - app
+      - edge
+    depends_on:
+      frontend:
+        condition: service_healthy
+
+networks:
+  app:
+    internal: true
+  data:
+    internal: true
+  edge:
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  app_secret_key:
+    file: ./secrets/app_secret_key
+  postgres_password:
+    file: ./secrets/postgres_password
