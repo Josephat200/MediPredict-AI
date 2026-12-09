@@ -1,12 +1,15 @@
-from functools import lru_cache
-from typing import Any
+from __future__ import annotations
 
-import joblib
 import logging
-import pandas as pd
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any
+
 from fastapi import HTTPException, status
 
 from app.config import settings
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 logger = logging.getLogger("medipredict.ml")
 FEATURES = [
@@ -26,6 +29,8 @@ def load_artifact() -> dict[str, Any] | None:
     path = settings.resolved_model_path
     if not path.is_file():
         return None
+    import joblib
+
     artifact = joblib.load(path)
     if not isinstance(artifact, dict) or not {"pipeline", "features", "threshold", "version"} <= artifact.keys():
         raise RuntimeError("The configured model artifact has an invalid format.")
@@ -67,6 +72,8 @@ def predict(values: dict[str, float]) -> dict[str, Any]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Predictions are not available: no trained model is installed.",
         )
+    import pandas as pd
+
     row = pd.DataFrame([{name: values[name] for name in FEATURES}], columns=FEATURES)
     pipeline = artifact["pipeline"]
     if not hasattr(pipeline, "predict_proba"):

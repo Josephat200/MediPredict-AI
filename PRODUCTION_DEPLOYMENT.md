@@ -16,7 +16,7 @@ Browser -> Netlify React/Vite static site -> Vercel FastAPI function
 - Data is PostgreSQL through SQLAlchemy/Psycopg. Alembic owns schema creation and upgrades; deployments must not run a schema reset.
 - The backend requires a shared Redis-compatible service in production because login throttling is deliberately fail-closed and process-local limits are not adequate across serverless instances.
 - The current repository includes neither an authorized training dataset nor a trained model artifact. Registration, login, health, and non-prediction API behavior can run without a model; predictions correctly return `503` until an approved artifact is supplied. Do not describe the prediction workflow as production-ready until that artifact is delivered and tested.
-- Vercel's Python function bundles have a 500 MB uncompressed limit by default. This repository includes the training dependencies (including XGBoost) because a saved artifact may require them. Vercel's actual bundle size and cold-start behavior cannot be confirmed until it builds with the selected environment and artifact. Large/slow models may need a separate inference service.
+- Vercel's Python function bundles have a 500 MB uncompressed limit by default. The root runtime manifest excludes model-training and inference packages because this repository has no model artifact; model dependencies must be reviewed and measured before enabling predictions. Large or slow models may need a separate inference service.
 - The production Compose, Dockerfile, and Caddy deployment remain separate options and are not used by Netlify or Vercel.
 
 **Cookie/domain requirement:** Authentication uses an HttpOnly, `SameSite=Lax`, `Secure` cookie in production. Assign the frontend and API hostnames under the same registrable domain, for example `app.example.org` (Netlify) and `api.example.org` (Vercel). This keeps credentialed requests same-site. The default `*.netlify.app` and `*.vercel.app` domains are cross-site; browser third-party-cookie restrictions can prevent sign-in from working even if CORS is configured. Do not weaken cookie or origin protections to work around that. For preview testing, use a matching non-production frontend/API domain pair and separate non-production database/Redis credentials.
@@ -127,7 +127,7 @@ For CI or controlled releases, run the migration once as a release step before r
 
 The API currently loads a local joblib artifact synchronously and caches it for the life of a warm function instance. No model or dataset is in the repository. Train only with an authorized dataset, preserve its license/provenance, review validation metrics and intended limitations, and verify model inference locally before release. See [machine_learning/README.md](machine_learning/README.md).
 
-`vercel.json` includes `machine_learning/saved_models/**` in the API function, but `.gitignore` deliberately excludes saved artifacts. For a reviewed, small, non-restricted artifact that fits Vercel's bundle limit, an authorized release may explicitly add that one artifact to Git (`git add -f machine_learning/saved_models/diabetes_pipeline.joblib`) after policy and size review. Do not force-add a dataset or sensitive model.
+`vercel.json` includes `machine_learning/saved_models/**` in the API function, but `.gitignore` deliberately excludes saved artifacts. For a reviewed, small, non-restricted artifact that fits Vercel's bundle limit, an authorized release may explicitly add that one artifact to Git (`git add -f machine_learning/saved_models/diabetes_pipeline.joblib`) after policy and size review. Add only its required runtime dependencies to the root `requirements.txt`, then verify the completed function bundle remains within Vercel's limit. Do not force-add a dataset or sensitive model.
 
 If the artifact is large/restricted, or the Vercel bundle/cold-start/runtime is unsuitable, stop before enabling predictions. Choose and approve a private object-storage download flow or a separate inference service, then implement and test the corresponding authenticated artifact-delivery/inference adapter. This repository does not yet configure that external storage/service; configuring it without a selected provider, credentials, and artifact would be speculative.
 
@@ -143,13 +143,13 @@ If the artifact is large/restricted, or the Vercel bundle/cold-start/runtime is 
 | Symptom | Check |
 | --- | --- |
 | Vite build fails with `VITE_API_BASE_URL` error | Set the HTTPS API URL in the Netlify environment and trigger a new deploy. |
-| `502` / function import error | Confirm Vercel Root Directory is repository root, Python is 3.13, root `requirements.txt` was installed, and Vercel logs identify a Python FastAPI function. |
+| `502` / function import error | Confirm Vercel Root Directory is repository root, Python is 3.13, root `requirements.txt` was installed, and Vercel logs identify a Python FastAPI function. If logs instead select `backend/requirements.txt` or Python 3.12, correct the Vercel Root Directory to the repository root. |
 | `Invalid host header` / `400` | Add the actual API request hostname (without scheme) to Vercel `ALLOWED_HOSTS`, then redeploy. |
 | CORS or `403` on mutation | Set `FRONTEND_ORIGINS` to the exact HTTPS Netlify custom origin, without a trailing slash; redeploy. |
 | Sign-in succeeds but later requests appear anonymous | Use frontend/API custom domains under the same registrable domain, ensure fetch uses credentials, and check Secure/HttpOnly cookie settings. Default Netlify/Vercel domains are cross-site. |
 | Health check returns `503` | Check `DATABASE_URL`, TLS/pooled database availability, applied Alembic migrations, `REDIS_URL`, and Vercel logs. Login rate limiting deliberately fails closed without Redis. |
 | Predictions return `503` | Expected until `MODEL_PATH` names an included, compatible, trusted trained artifact. Verify its provenance, Python/dependency compatibility, bundle size, and inference before release. |
-| Vercel bundle-size error or slow cold starts | Review Vercel's function analysis output. Do not remove required inference dependencies blindly; use an approved separate inference service or object-storage approach if needed. |
+| Vercel bundle-size error or slow cold starts | Confirm the Vercel Root Directory is the repository root so the slim root runtime manifest is used. Review Vercel's function analysis output. Add model dependencies only with an approved artifact and verified bundle size; otherwise use an approved separate inference service. |
 | A schema change is missing after deployment | Run the reviewed Alembic upgrade once against the correct production database using the Vercel production environment. |
 
 ## Tests and items still requiring operator setup
