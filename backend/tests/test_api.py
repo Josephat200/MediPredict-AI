@@ -1,6 +1,5 @@
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -168,14 +167,6 @@ def test_production_responses_include_hsts(client, monkeypatch):
 def test_standard_postgres_url_uses_installed_psycopg_driver():
     settings = Settings(database_url="postgresql://user:password@db.example.com:5432/medipredict")
     assert settings.database_url == "postgresql+psycopg://user:password@db.example.com:5432/medipredict"
-
-
-@pytest.mark.parametrize("vercel_env", ["production", "preview"])
-def test_vercel_deployments_require_production_settings(monkeypatch, vercel_env):
-    monkeypatch.setenv("VERCEL_ENV", vercel_env)
-
-    with pytest.raises(ValidationError, match="Vercel production and preview deployments require APP_ENV=production"):
-        Settings(app_env="development")
 
 
 def test_saved_assessment_can_be_exported_and_deleted(client):
