@@ -1,4 +1,10 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.DEV ? "http://localhost:8000" : "");
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, "");
+
+if (import.meta.env.PROD && (!configuredApiBase || !configuredApiBase.startsWith("https://"))) {
+  throw new Error("Set VITE_API_BASE_URL to the HTTPS backend URL before building for production.");
+}
+
+const API_BASE = configuredApiBase || (import.meta.env.DEV ? "http://localhost:8000" : "");
 
 export async function api(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {

@@ -162,6 +162,8 @@ Apply the local migration after the database is ready with `docker compose run -
 
 For the research-only Docker-on-VM deployment profile—with HTTPS termination, internal-only API/database/Redis, container health checks, mounted secrets, and shared login throttling—see [documentation/production_deployment.md](documentation/production_deployment.md). It hardens deployment but does not make the model clinically validated or appropriate for care.
 
+For independent Netlify frontend and Vercel FastAPI deployments from this monorepo, including Marketplace database setup and required production environment variables, see [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md). That guide documents the remaining model-artifact and external-service prerequisites.
+
 ## Privacy, security, and limitations
 
 The prototype uses Argon2 hashing, short-lived signed cookies, exact-origin checks for browser mutations, request validation, per-user ownership filtering, explicit opt-in persistence, and metadata-only admin views. The development profile uses process-local login throttling; the production VM profile uses shared Redis-backed throttling and requires HTTPS.

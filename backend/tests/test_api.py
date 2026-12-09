@@ -1,10 +1,12 @@
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from uuid import uuid4
 
+from app.config import Settings
 from app.database import Base, get_db
 from app.main import app
 from app.models import Assessment, ConsentRecord, ModelVersion, PredictionResult, Role, User
@@ -152,6 +154,28 @@ def test_health_endpoint_checks_database_connection(client):
     assert response.json() == {"status": "ok", "database": "ok", "rate_limiter": "process-local"}
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_production_responses_include_hsts(client, monkeypatch):
+    test_client, _ = client
+    monkeypatch.setattr("app.main.is_production", True)
+
+    response = test_client.get("/api/v1/health")
+
+    assert response.headers["strict-transport-security"] == "max-age=31536000"
+
+
+def test_standard_postgres_url_uses_installed_psycopg_driver():
+    settings = Settings(database_url="postgresql://user:password@db.example.com:5432/medipredict")
+    assert settings.database_url == "postgresql+psycopg://user:password@db.example.com:5432/medipredict"
+
+
+@pytest.mark.parametrize("vercel_env", ["production", "preview"])
+def test_vercel_deployments_require_production_settings(monkeypatch, vercel_env):
+    monkeypatch.setenv("VERCEL_ENV", vercel_env)
+
+    with pytest.raises(ValidationError, match="Vercel production and preview deployments require APP_ENV=production"):
+        Settings(app_env="development")
 
 
 def test_saved_assessment_can_be_exported_and_deleted(client):

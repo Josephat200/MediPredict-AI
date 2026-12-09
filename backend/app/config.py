@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -34,6 +35,8 @@ class Settings(BaseSettings):
         self.app_env = self.app_env.lower()
         if self.app_env not in {"development", "test", "production"}:
             raise ValueError("APP_ENV must be development, test, or production.")
+        if os.getenv("VERCEL_ENV") in {"production", "preview"} and self.app_env != "production":
+            raise ValueError("Vercel production and preview deployments require APP_ENV=production.")
         if self.secret_key_file:
             self.secret_key = Path(self.secret_key_file).read_text(encoding="utf-8").strip()
         if self.database_password_file:
@@ -48,6 +51,9 @@ class Settings(BaseSettings):
                 port=self.database_port,
                 database=self.database_name,
             ).render_as_string(hide_password=False)
+
+        if self.database_url.startswith(("postgres://", "postgresql://")):
+            self.database_url = "postgresql+psycopg://" + self.database_url.split("://", 1)[1]
 
         if self.access_token_minutes < 1:
             raise ValueError("ACCESS_TOKEN_MINUTES must be positive.")
