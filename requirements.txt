@@ -1,1 +1,16 @@
--r backend/requirements-vercel.txt
+argon2-cffi==25.1.0
+email-validator==2.4.0
+fastapi==0.165.2
+joblib==1.6.0
+numpy==2.5.5
+pandas==2.3.3
+psycopg==3.3.9
+psycopg-binary==3.3.9
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+python-dotenv==1.2.4
+redis==6.4.0
+reportlab==4.5.1
+scikit-learn==1.9.1
+SQLAlchemy==2.1.10
+xgboost==3.4.1

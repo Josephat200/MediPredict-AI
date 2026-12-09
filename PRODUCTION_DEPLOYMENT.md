@@ -52,7 +52,7 @@ In the Marketplace, provision a Redis-compatible service (for example Upstash Re
 
 1. Import the same GitHub repository as a new Vercel project. For CLI-based migration commands later, link this checkout to that backend project from the repository root with `npx vercel link`.
 2. Set **Root Directory** to the repository root (`.`). Do not set it to `backend`: the function entrypoint and model path are configured from the monorepo root.
-3. Leave the framework preset on automatic/Python detection. The root `requirements.txt` includes the API-only `backend/requirements-vercel.txt` manifest, `.python-version` selects Python 3.13, and `main.py` exports the existing FastAPI `app`.
+3. Leave the framework preset on automatic/Python detection. The root `requirements.txt` lists only the API runtime dependencies, `.python-version` selects Python 3.13, and `main.py` exports the existing FastAPI `app`.
 4. Leave the Build Command and Output Directory unset unless Vercel requests values. Do not run Alembic migrations from a build hook.
 5. Assign the Vercel API custom domain, for example `api.example.org`. Add that hostname and the project's `*.vercel.app` production hostname to `ALLOWED_HOSTS`.
 6. Configure these variables in the Vercel project's **Production** environment. Keep secrets server-side and use separate credentials for Preview:
