@@ -13,5 +13,3 @@ frontend/node_modules
 frontend/dist
 machine_learning/datasets/*
 !machine_learning/datasets/.gitkeep
-machine_learning/saved_models/*
-!machine_learning/saved_models/.gitkeep

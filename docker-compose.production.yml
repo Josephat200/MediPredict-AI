@@ -111,8 +111,10 @@ services:
 
   frontend:
     build:
-      context: .
-      dockerfile: frontend/Dockerfile
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
     restart: unless-stopped
     logging: *bounded-logging
     read_only: true

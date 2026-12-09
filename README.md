@@ -2,7 +2,7 @@
 
 MediPredict AI is an educational, research-only prototype demonstrating how a web application could connect a user assessment, a saved machine-learning pipeline, account authentication, optional private history, and a PDF report. It is **not a clinically validated medical device**. It cannot diagnose or rule out diabetes, recommend treatment, or replace a qualified healthcare professional.
 
-> **Predictions are disabled by default.** No dataset or trained artifact is included. The local Python backend requires an authorized, trained model artifact; the hosted Netlify API also needs a separately reviewed inference implementation before it can use a model. The application does not fabricate records or fall back to demo predictions.
+> **Predictions are disabled by default.** No dataset or trained artifact is included. The Python backend requires an authorized, trained model artifact before predictions become available. The application does not fabricate records or fall back to demo predictions.
 
 ## Problem statement and objectives
 
@@ -11,7 +11,7 @@ The project explores an end-to-end educational example for diabetes-risk estimat
 ## Features
 
 - Public overview, responsible-use FAQ, and privacy notice.
-- Account creation and login with Argon2 password hashes in the Python backend; the separate Netlify API uses scrypt hashes and HttpOnly JWT cookies.
+- Account creation and login with Argon2 password hashes and HttpOnly JWT cookies.
 - Session logout, password changes via API, user deletion, and administrator role separation.
 - FastAPI request validation and OpenAPI docs at `/docs`.
 - PostgreSQL/SQLAlchemy data layer and Alembic migration.
@@ -26,8 +26,8 @@ The project explores an end-to-end educational example for diabetes-risk estimat
 ## Technology
 
 - **Frontend:** React, JavaScript, Vite, Tailwind CSS, Recharts, Lucide React.
-- **Local/reference backend:** Python, FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL.
-- **Netlify deployment API:** TypeScript Netlify Functions, PostgreSQL through Supabase's transaction pooler.
+- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL.
+- **Deployment:** Railway services for the frontend, API, PostgreSQL, and Redis.
 - **ML:** pandas, NumPy, scikit-learn, XGBoost, joblib.
 - **Reports/tests:** ReportLab, pytest, Vitest.
 
@@ -35,10 +35,10 @@ The project explores an end-to-end educational example for diabetes-risk estimat
 
 ```text
 Local/Docker: React browser -> Python FastAPI -> PostgreSQL
-Hosted:       React browser -> Netlify frontend -> Netlify TypeScript API -> Supabase PostgreSQL
+Hosted:       React browser -> Railway frontend -> Railway FastAPI -> Railway PostgreSQL + Redis
 ```
 
-The hosted TypeScript API is a separate implementation of the existing API contract; it does not run the Python ML model. Hosted predictions stay disabled until a reviewed inference implementation and authorized model are supplied. See [documentation/system_architecture.md](documentation/system_architecture.md), [documentation/database_design.md](documentation/database_design.md), and [documentation/api_documentation.md](documentation/api_documentation.md).
+Railway runs the existing FastAPI backend and its model-inference code. Predictions return HTTP 503 until an authorized trained model artifact is supplied; this checkout does not contain one. See [documentation/system_architecture.md](documentation/system_architecture.md), [documentation/database_design.md](documentation/database_design.md), and [documentation/api_documentation.md](documentation/api_documentation.md).
 
 ## Database design
 
@@ -134,7 +134,7 @@ The artifact is trusted executable serialization. Do not load models from untrus
 - `PATCH /api/v1/admin/users/{id}/status`, `/api/v1/admin/model-versions/{version}/status`
 - `GET /api/v1/health`
 
-Interactive docs for the local Python backend: `http://localhost:8000/docs`. All account-specific endpoints use the HttpOnly session cookie; cross-origin requests are restricted to configured trusted origins. The Netlify API does not expose FastAPI's OpenAPI docs. See [documentation/api_documentation.md](documentation/api_documentation.md).
+Interactive docs: `http://localhost:8000/docs` locally and `/docs` on the deployed API. All account-specific endpoints use the HttpOnly session cookie; cross-origin requests are restricted to configured trusted origins. See [documentation/api_documentation.md](documentation/api_documentation.md).
 
 ## Tests and builds
 
@@ -161,11 +161,11 @@ Apply the local migration after the database is ready with `docker compose run -
 
 For the research-only Docker-on-VM deployment profile—with HTTPS termination, internal-only API/database/Redis, container health checks, mounted secrets, and shared login throttling—see [documentation/production_deployment.md](documentation/production_deployment.md). It hardens deployment but does not make the model clinically validated or appropriate for care.
 
-For independent Netlify frontend and Netlify TypeScript API sites backed by Supabase, including schema setup and production environment variables, see [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md). This deployment uses a fresh Supabase schema; existing Python-backend Argon2 password hashes are not compatible with the Netlify API's scrypt hashes.
+For deploying the frontend, FastAPI backend, PostgreSQL, and Redis on Railway, including migrations and production variables, see [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md). The Supabase schema created during earlier setup is not used by Railway; no data is copied from it.
 
 ## Privacy, security, and limitations
 
-The Python prototype uses Argon2 hashing; the Netlify API uses scrypt. Both use short-lived signed cookies, exact-origin checks for browser mutations, request validation, per-user ownership filtering, explicit opt-in persistence, and metadata-only admin views. The production Netlify API stores login-attempt counters in PostgreSQL and requires HTTPS.
+The backend uses Argon2 hashing, short-lived signed cookies, exact-origin checks for browser mutations, request validation, per-user ownership filtering, explicit opt-in persistence, and metadata-only admin views. Railway production requires HTTPS and uses Redis-backed shared login throttling.
 
 Use synthetic or de-identified development data. Before any real personal health information is processed, obtain suitable security, legal, privacy, and ethics review, including review of applicable Kenyan data-protection and health-data requirements. This code makes no regulatory-compliance claim. Read the in-app [privacy notice](frontend/src/pages/Privacy.jsx).
 

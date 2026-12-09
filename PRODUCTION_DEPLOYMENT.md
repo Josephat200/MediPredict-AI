@@ -1,150 +1,124 @@
-# Netlify + Supabase deployment
+# Railway production deployment
 
-This repository deploys the frontend and API as **two separate Netlify sites**, with Supabase PostgreSQL as the API's database. The Netlify API is a TypeScript rewrite of the existing Python/FastAPI backend. The Python backend remains available for local development and Docker; it is not the backend runtime used by this deployment.
+This deployment uses four Railway services:
 
 ```text
-Browser -> Netlify frontend site -> Netlify API site -> Supabase PostgreSQL
+Browser -> Railway frontend (Nginx/Vite) -> Railway FastAPI API
+                                             |-> Railway PostgreSQL
+                                             `-> Railway Redis
 ```
 
-No hosted service, database, domain, or secret is provisioned by this repository. Prediction requests deliberately return `503` until an authorized, tested model and a reviewed inference implementation are supplied. Do not use real patient information.
+The Python FastAPI backend is the production API. It supports the existing authentication, account, history, PDF, and admin workflows. The checkout does **not** contain a trained model artifact, so prediction requests will return HTTP 503 until an authorized, compatible model is supplied. This is an educational research prototype, not a clinically validated medical device; do not use real patient information.
 
-## 1. Push the repository changes
+## Important: the existing Supabase project is not used
 
-Review the changes, then push the branch you intend to deploy:
+You confirmed that you already ran the earlier Supabase SQL script. That script created a schema for the retired Netlify TypeScript API; it is **not** the schema used by this Python/FastAPI application. Railway PostgreSQL will be a separate, empty database, and the API's Alembic migration will create its tables during deployment. Do not copy the Supabase connection string or run the old SQL script on Railway.
 
-```powershell
-git status
-git add .
-git commit -m "Prepare Netlify and Supabase deployment"
-git push origin main
-```
+This setup does not copy data from Supabase. If you have registered accounts or other data in Supabase, pause before switching: the schemas and password-hash formats differ, and a reviewed migration plan is needed. Your existing Supabase project is not changed by these steps.
 
-Never commit `.env` files, database URLs, signing secrets, datasets, or model artifacts.
+## 1. Create a Railway project and data services
 
-## 2. Create and initialize Supabase
+1. In Railway, create a **blank project**; do not deploy the repository as a single service.
+2. Add a **PostgreSQL** database service and a **Redis** service. Name them `Postgres` and `Redis` so the reference-variable examples below match.
+3. Keep the data services private. Review Railway's current plan, region, storage, and backup options before using production data.
 
-1. Create a Supabase project and review its region, backup, access, and pricing options.
-2. In **SQL Editor**, open and run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) against the new project's empty database.
-3. This creates the tables used by the TypeScript API, seeds the `user` and `admin` roles, enables row-level security, and grants database access only to the server-side database role. Do not expose a database credential or Supabase service-role key to the browser.
-4. In Supabase **Connect**, choose the **Transaction pooler** connection string for serverless use. Use its TLS connection URL as Netlify's `DATABASE_URL`; keep the password URL-encoded if it contains reserved URL characters.
+Railway's [monorepo guide](https://docs.railway.com/deployments/monorepo) recommends configuring each service's root directory before its first deployment.
 
-The migration is intended for a **fresh Supabase database**. The existing Python backend hashes passwords with Argon2, while this Netlify API uses scrypt. Do not copy existing user rows or password hashes into this schema; an existing account/data migration needs an explicit compatibility and password-reset plan before deployment.
+## 2. Add and configure the API service
 
-## 3. Deploy the API as a separate Netlify site
+1. Add a service from the GitHub repository and connect it to the deployment branch.
+2. Name the service `api`.
+3. Set **Root Directory** to `/` (the repository root) and select the `Dockerfile` at the repository root.
+4. In the API service's deployment settings, set:
+   - **Pre-deploy command:** `python -m alembic upgrade head`
+   - **Healthcheck path:** `/api/v1/health`
+   - **Healthcheck timeout:** `300` seconds
+5. Generate a public domain for the API, or attach a custom API domain. Record its hostname; you will use it in the API allowlist and frontend URL.
+6. Add the API variables in the next section before deploying.
 
-1. In Netlify, create a new site from the same GitHub repository and select the `main` branch (or your deployment branch).
-2. In the site's monorepo/build settings, set:
-   - **Base directory:** repository root (`.`)
-   - **Package directory:** `netlify-backend`
-   - **Build command:** `npm ci --prefix netlify-backend && npm --prefix netlify-backend run build`
-   - **Publish directory:** `netlify-backend/public`
-3. Confirm Netlify uses Node.js 22 or newer (the package declares Node 22–24). The site config builds the TypeScript API and publishes a minimal placeholder; requests under `/api/v1/*` are handled by a Netlify Function.
-4. Assign an API custom domain such as `api.example.org`. For reliable session cookies, use a frontend domain such as `app.example.org` under the same registrable domain. The default `*.netlify.app` domains are cross-site with each other and browser cookie restrictions may prevent sessions from working.
-5. In **Site configuration → Environment variables**, add the backend values below. Keep all of them server-side; never prefix them with `VITE_`.
+The pre-deploy command runs the existing Alembic migration against Railway PostgreSQL before the application starts. It must succeed for a deployment to proceed. Railway documents this feature in [Pre-deploy Command](https://docs.railway.com/deployments/pre-deploy-command).
 
-| Variable | Value |
-| --- | --- |
-| `DATABASE_URL` | Supabase transaction-pooler PostgreSQL URL; secret |
-| `JWT_SECRET` | Unique random value with at least 32 characters. Generate locally with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` |
-| `FRONTEND_ORIGINS` | Exact HTTPS frontend origin, e.g. `https://app.example.org`, with no trailing slash |
-| `ALLOWED_HOSTS` | Comma-separated API hostnames, e.g. `api.example.org,api-site-name.netlify.app`; no scheme or path |
-| `ACCESS_TOKEN_MINUTES` | Optional; defaults to `20`, maximum `30` |
-| `LOGIN_IP_ATTEMPT_LIMIT` | Optional; defaults to `30` |
-| `LOGIN_EMAIL_ATTEMPT_LIMIT` | Optional; defaults to `8` |
-| `LOGIN_WINDOW_SECONDS` | Optional; defaults to `300` |
-| `COOKIE_SECURE` | Optional; production always uses Secure cookies |
+## 3. Add and configure the frontend service
 
-Netlify sets `NETLIFY=true` at function runtime. Production configuration requires `ALLOWED_HOSTS`, an HTTPS frontend origin, and TLS to the database. Do not set `DATABASE_SSL=false`.
-
-## 4. Deploy the frontend as a second Netlify site
-
-1. Create another Netlify site from the same repository and deployment branch.
-2. Set:
-   - **Base directory:** repository root (`.`)
-   - **Package directory:** `frontend`
-   - **Build command:** `npm ci --prefix frontend && npm --prefix frontend run build`
-   - **Publish directory:** `frontend/dist`
-3. Assign the frontend custom domain, e.g. `app.example.org`, under the same registrable domain as the API.
-4. Add this frontend build variable and redeploy:
+1. Add a second service from the same GitHub repository and deployment branch.
+2. Name the service `frontend`.
+3. Set **Root Directory** to `/frontend` and use the `Dockerfile` in that directory.
+4. Set the **Healthcheck Path** to `/` and the timeout to `300` seconds.
+5. Add the frontend variable:
 
    | Variable | Value |
    | --- | --- |
-   | `VITE_API_BASE_URL` | `https://api.example.org` |
+   | `VITE_API_BASE_URL` | `https://${{api.RAILWAY_PUBLIC_DOMAIN}}` |
 
-The frontend build rejects a missing or non-HTTPS production API URL. It is a public endpoint, not a secret. The frontend Netlify config supplies the SPA fallback and security headers.
+   If you use a custom API domain, set this to its full HTTPS URL instead. This is a public build-time URL, not a secret.
+6. Generate a public domain for the frontend or attach a custom domain. The Nginx container listens on port `8080`; set the Railway domain's target port to `8080`.
 
-Each package has its own `netlify.toml`. The **package directory** setting tells Netlify which site-specific configuration to use. Keep the repository root as the base directory so the commands and publish paths in those configs remain valid. Frontend and API sites can build independently from the same branch.
+The frontend Dockerfile declares `VITE_API_BASE_URL` as a build argument, so Railway can provide the service variable while building the Vite bundle. Rebuild the frontend after changing that URL. Railway's [Dockerfile guide](https://docs.railway.com/builds/dockerfiles) explains passing variables into Docker builds.
 
-## 5. Create the first administrator
+## 4. Set API production variables
 
-1. Register an account through the deployed frontend.
-2. In Supabase SQL Editor, first look up and confirm the account:
+In the `api` service's **Variables** settings, add:
 
-   ```sql
-   SELECT id, email, role_id
-   FROM public.users
-   WHERE lower(email) = lower('admin@example.org');
-   ```
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `SECRET_KEY` | Generate a unique value locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `REDIS_URL` | `${{Redis.REDIS_URL}}` |
+| `FRONTEND_ORIGINS` | `https://${{frontend.RAILWAY_PUBLIC_DOMAIN}}` |
+| `ALLOWED_HOSTS` | Copy the API domain hostname, e.g. `your-api.up.railway.app` (no `https://`) |
+| `COOKIE_SECURE` | `true` |
+| `ACCESS_TOKEN_MINUTES` | `20` |
+| `LOGIN_IP_ATTEMPT_LIMIT` | `30` |
+| `LOGIN_EMAIL_ATTEMPT_LIMIT` | `8` |
+| `LOGIN_WINDOW_SECONDS` | `300` |
 
-3. Only after confirming the returned account is yours, promote its exact UUID:
+Railway reference variables connect the API to the internal PostgreSQL and Redis services. If you use custom domains, replace the generated domains in `FRONTEND_ORIGINS` and `ALLOWED_HOSTS` with the exact frontend origin and API hostname. `FRONTEND_ORIGINS` includes `https://`; `ALLOWED_HOSTS` must contain hostnames only, without scheme or path. Do not use `*`.
 
-   ```sql
-   UPDATE public.users
-   SET role_id = 'admin'
-   WHERE id = 'replace-with-the-confirmed-user-uuid'
-     AND email = 'admin@example.org'
-     AND role_id = 'user';
-   ```
+Railway supplies the API's `PORT` at runtime; the Docker command listens on it. The API requires PostgreSQL, Redis, a unique secret of at least 32 characters, HTTPS origins, and explicit allowed hosts in production. Do not put these secrets in the frontend service, a committed `.env` file, or GitHub.
 
-The update should affect exactly one row. Do not enable public registration as an administrator or use a shared/default admin password.
+## 5. Deploy and verify
 
-## 6. Verify the deployment
+Deploy the API and frontend after the database, Redis, service variables, and domains are configured. Check Railway's build, pre-deploy migration, health-check, and runtime logs for both services.
 
-After both sites finish deploying and the environment variables are set:
+From PowerShell, verify the API:
 
-1. Check the API database connection:
+```powershell
+Invoke-RestMethod https://YOUR-API-DOMAIN/api/v1/health
+Invoke-RestMethod https://YOUR-API-DOMAIN/api/v1/model-info
+```
 
-   ```powershell
-   Invoke-RestMethod https://api.example.org/api/v1/health
-   ```
+The health endpoint should report `status=ok`, `database=ok`, and `rate_limiter=ok`. Model info should report `available=false` until a model artifact is installed. Then open the frontend and test registration, login, `/api/v1/auth/me`, logout, and account workflows using synthetic test data. Confirm browser requests include credentials and that the API sets an HttpOnly, Secure cookie.
 
-   Expect `status=ok`, `database=ok`, and `rate_limiter=ok`.
-2. Check model availability:
+The first admin account can be created from the deployed API container. Install/link the [Railway CLI](https://docs.railway.com/cli/ssh), select the `api` service, open `railway ssh`, then run:
 
-   ```powershell
-   Invoke-RestMethod https://api.example.org/api/v1/model-info
-   ```
+```sh
+cd /app/backend
+python -m app.create_admin
+```
 
-   It should report `"available": false`. This is expected.
-3. Open the frontend and verify registration, login, `/api/v1/auth/me`, and logout. In browser developer tools, confirm requests include credentials and the API sets an HttpOnly, Secure cookie. Use the paired custom domains when validating cookies.
-4. Confirm predictions return `503` while no approved model is installed. Do not claim prediction functionality is ready until a lawful model artifact, compatible implementation, validation, and deployment process have been reviewed and tested.
+The command prompts for the admin's name, email, and password. Use a unique password of at least 12 characters; there is no default admin account.
+
+## Database and model notes
+
+- Railway's pre-deploy Alembic migration creates the Python application's `roles`, `users`, `consent_records`, `model_versions`, `assessments`, `prediction_results`, and `audit_logs` tables. Do not run the old Supabase SQL on this database.
+- The Railway database is not populated from Supabase. If Supabase contains data you need, stop and plan/export the migration before switching production traffic.
+- No trained model is present in `machine_learning/saved_models`. The Python API responds with HTTP 503 for predictions until a compatible, authorized artifact is installed. The Docker context now includes saved-model files if they are explicitly added to Git; `.gitignore` still prevents accidentally committing them. Review provenance, license, privacy, compatibility, and size before adding any artifact. Never add a dataset or sensitive artifact.
+- Keep backups enabled and test restore procedures before storing production data. Do not claim regulatory or clinical suitability based on deployment readiness.
 
 ## Local checks
 
-From PowerShell:
+From the repository root in PowerShell:
 
 ```powershell
-Set-Location netlify-backend
-npm ci
-npm run build
-npm test
+$env:PYTHONPATH = "$PWD\backend"
+.\.venv\Scripts\python.exe -m pytest backend\tests
 
-Set-Location ..\frontend
+Set-Location frontend
 npm ci
 npm test
+$env:VITE_API_BASE_URL = "https://api.example.org"
 npm run build
 ```
 
-These checks do not require a live Supabase project. The health endpoint, authentication against a real account, database migrations, and cookie behavior on your custom domains require operator-provisioned resources and must be verified after deployment.
-
-## Troubleshooting
-
-| Symptom | Check |
-| --- | --- |
-| API returns `503` with “API is not configured” | Set `DATABASE_URL`, a 32+ character `JWT_SECRET`, exact HTTPS `FRONTEND_ORIGINS`, and `ALLOWED_HOSTS` in the API site's runtime environment; redeploy. |
-| `Invalid host header` | Add the actual API request hostname (without scheme) to `ALLOWED_HOSTS`. |
-| CORS or `403` in the browser | `FRONTEND_ORIGINS` must exactly match the frontend origin, including scheme and hostname, with no trailing slash. |
-| Health check returns `503` | Check Supabase availability, the transaction-pooler URL/password/TLS, and that the SQL migration completed. Review the API site's function logs. |
-| Login works but later requests appear anonymous | Use paired custom domains under the same registrable domain, keep `credentials: "include"`, and confirm Secure/HttpOnly cookies are not blocked by the browser. |
-| Vite build fails about `VITE_API_BASE_URL` | Set the HTTPS API URL on the frontend site and redeploy it. |
-| Predictions return `503` | Expected until an authorized model and a reviewed TypeScript inference implementation are provided. |
+These checks do not create Railway resources or verify access to a live PostgreSQL or Redis service. Those checks require your Railway project and service variables.

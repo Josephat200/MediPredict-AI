@@ -1,8 +1,0 @@
-[build]
-command = "npm ci --prefix netlify-backend && npm --prefix netlify-backend run build"
-publish = "netlify-backend/public"
-ignore = "if [ -z \"$CACHED_COMMIT_REF\" ] || [ -z \"$COMMIT_REF\" ]; then exit 1; fi; git diff --quiet \"$CACHED_COMMIT_REF\" \"$COMMIT_REF\" -- netlify-backend/ supabase/"
-
-[functions]
-directory = "netlify-backend/netlify/functions"
-node_bundler = "esbuild"
